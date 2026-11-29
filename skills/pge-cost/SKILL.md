@@ -4,13 +4,19 @@ description: Estimate continuous device energy costs and fetch PG&E residential 
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 15:57
-  last_modified: 2026-11-22 14:18
+  last_modified: 2026-11-29 01:00
   status: current
 ---
 
 # pge-cost
 
 Use `pge-cost --watts WATTS --plan PLAN` or `pge-cost cost estimate --watts WATTS --plan PLAN` to estimate a device's continuous 24/7 energy cost. Calculations read local data and make no network requests.
+
+## Skill installation and shell completion
+
+- `pge-cost skill install <dir>` downloads the configured skill and its companion files using Git. It creates missing parent directories, rejects an existing `<dir>/pge-cost`, and prints `installed: <path>` on success.
+- `pge-cost completion <shell>` writes the script to stdout in either output mode. Shells are `bash`, `elvish`, `fish`, `powershell`, and `zsh`.
+- `pge-cost help skill install` and `pge-cost help completion` display the corresponding command help.
 
 ## Calculation options
 
@@ -45,7 +51,7 @@ Root `--version`, `-v`: bool, default false; prints raw version plus LF. `pge-co
 
 All commands accept `--help`, `-h`: bool, prints command help. Groups are `pge-cost cost` and `pge-cost rates`. Agent help starts with the skill-reading alert. Human help and tables use `COLUMNS`/terminal width; displayed home paths fold to `~`.
 
-Native generated help accepts `[COMMAND]...` after `pge-cost help`: paths include `pge-cost help cost`, `pge-cost help cost estimate`, `pge-cost help rates`, `pge-cost help rates fetch`, `pge-cost help skill`, and `pge-cost help help`. Group paths include `pge-cost cost help`, `pge-cost cost help estimate`, `pge-cost cost help help`, `pge-cost rates help`, `pge-cost rates help fetch`, and `pge-cost rates help help`. There are no completion commands.
+Native generated help accepts `[COMMAND]...` after `pge-cost help`: paths include `pge-cost help cost`, `pge-cost help cost estimate`, `pge-cost help rates`, `pge-cost help rates fetch`, `pge-cost help skill`, and `pge-cost help help`. Group paths include `pge-cost cost help`, `pge-cost cost help estimate`, `pge-cost cost help help`, `pge-cost rates help`, `pge-cost rates help fetch`, and `pge-cost rates help help`.
 
 Exit 0 means success, including help/version/skill; exit 1 means argument, data, network, filesystem, calculation, or output failure; exit 130 means cancellation. Errors appear once on stderr. Runtime failures have no usage screen. If stdout fails after a rates replacement, exit 1 does not undo the saved database.
 

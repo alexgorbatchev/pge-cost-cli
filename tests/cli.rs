@@ -207,7 +207,7 @@ fn usage_skill_covers_the_live_interface_and_matches_its_install_identity() {
     assert!(document.lines().any(|line| line == "name: pge-cost"));
 }
 
-const INSTALL_TEXT: &str = "Install the pge-cost skill using the Skills CLI:\n\n  npx skills add alexgorbatchev/pge-cost-cli --skill pge-cost\n\nSkill:\n\n  https://github.com/alexgorbatchev/pge-cost-cli/tree/main/skills/pge-cost\n";
+const INSTALL_TEXT: &str = "Install the pge-cost skill using the Skills CLI:\n\n  npx skills add alexgorbatchev/pge-cost-cli-rust --skill pge-cost\n\nSkill:\n\n  https://github.com/alexgorbatchev/pge-cost-cli-rust/tree/main/skills/pge-cost\n";
 
 #[test]
 fn shared_cli_commands_expose_completion_and_skill_install() {

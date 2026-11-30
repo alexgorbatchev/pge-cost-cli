@@ -184,6 +184,16 @@ fn a_symlinked_database_keeps_its_link() {
     std::os::unix::fs::symlink("real.json", &link).unwrap();
     save_database(&link, &serde_json::from_str(DEFAULT_RATES).unwrap()).unwrap();
     assert!(link.symlink_metadata().unwrap().is_symlink());
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let plain = dir.path().join("plain");
+    std::fs::write(&plain, "").unwrap();
+    let new = dir.path().join("new.json");
+    save_database(&new, &serde_json::from_str(DEFAULT_RATES).unwrap()).unwrap();
+    assert_eq!(mode(&new), mode(&plain), "a new file is not private");
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o640)).unwrap();
+    save_database(&new, &serde_json::from_str(DEFAULT_RATES).unwrap()).unwrap();
+    assert_eq!(mode(&new), 0o640);
     assert_eq!(load_database(&real).unwrap().0.plans.len(), 6);
     let error = save_database(
         Path::new("/dev/null"),

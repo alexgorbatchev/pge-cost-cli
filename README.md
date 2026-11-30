@@ -21,7 +21,7 @@
 - Annual totals include leap days; monthly totals equal annual totals divided by 12. Daily totals represent 24 hours at the annual weighted rate.
 - TOU schedules count actual Pacific hours. E-1 uses the selected marginal tier; fixed charges, credits, taxes, discounts, baseline allocations, and household tier transitions are outside this estimate.
 - Holiday observation retains the source policy: Saturday fixed holidays move to Friday and Sunday holidays to Monday. The residential tariff specifies legally observed dates; an independent residential calendar confirming the Friday rule remains unavailable.
-- Invalid or unreadable local databases return errors. Workbook failures and cancellation before replacement preserve the previous destination; successful replacements use private staging files, with 0600 permissions on Unix.
+- Invalid or unreadable local databases return errors. Workbook failures and cancellation before replacement preserve the previous destination; a successful replacement is atomic and keeps the file's permissions.
 - Human mode prints tables; `AGENT=1`, `true`, or `yes` prints JSON. Results go to stdout and errors appear once on stderr. Exit codes are 0 for success, 1 for failures, missing arguments, and invalid values, 2 for unknown options and unparsable values, and 130 for cancellation.
 
 # Installation

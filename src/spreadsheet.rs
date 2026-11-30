@@ -45,11 +45,24 @@ pub fn save_database(path: &Path, database: &RatesDatabase) -> Result<()> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent).with_context(|| format!("creating {}", display_path(parent)))?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)
+    let mut staging = tempfile::Builder::new();
+    // Rates are public: a temporary file's private mode must not stay on them.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        staging.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut file = staging
+        .tempfile_in(parent)
         .with_context(|| format!("staging rates in {}", display_path(parent)))?;
     serde_json::to_writer_pretty(&mut file, database).context("encoding rates")?;
     file.write_all(b"\n").context("writing rates")?;
     file.as_file().sync_all().context("syncing rates")?;
+    if let Ok(existing) = fs::metadata(target) {
+        file.as_file()
+            .set_permissions(existing.permissions())
+            .context("keeping rates permissions")?;
+    }
     file.persist(target)
         .map_err(|error| error.error)
         .with_context(|| format!("saving rates {}", display_path(path)))?;

@@ -1,219 +1,80 @@
-# `pge-cost` — PG&E 24/7 Device Running Cost Estimator
+`pge-cost` estimates the marginal electricity cost of running a device continuously on six PG&E residential plans. It combines a rate snapshot with calendar scheduling and can refresh local rates from PG&E's official workbook.
 
-`pge-cost` is a high-precision Go CLI utility that calculates the exact running costs of continuously operating electrical devices (e.g., home servers, network equipment, refrigerators, or security cameras) under various Pacific Gas & Electric (PG&E) residential rate plans.
+# What It Does
 
-Rather than relying on naive flat-rate estimates, `pge-cost` simulates the operation of a device hour-by-hour over an entire calendar year, factoring in seasonal shifts, weekdays vs. weekends, and legally observed holidays to compute mathematically precise time-weighted average rates.
+- **Estimate device costs:** Calculate daily, average monthly, and annual energy costs from wattage and a rate plan.
+- **Account for the calendar:** Include leap days, Pacific daylight-saving hours, seasons, and the configured holiday policy.
+- **Refresh local rates:** Download and validate all six plans before replacing the rates file.
+- **Produce automation output:** Use `AGENT=1` for compact JSON results.
 
----
+# How It Works
 
-## Features
+- Supply device wattage and choose E-1, E-TOU-C, E-TOU-D, EV2, E-ELEC, or EV-B.
+- Read `rates.json` or select the bundled 2026-06-03 snapshot when that file is absent.
+- Weight the selected plan's rates over the chosen calendar and report energy consumption and costs.
+- Run `pge-cost fetch` (or `pge-cost rates fetch`) to refresh the local snapshot from the published workbook.
 
-- **Dynamic Scheduling Engine**: Simulates all 8,760 hours of a calendar year to determine exact time-of-use (TOU) pricing.
-- **Observed Holiday Awareness**: Handles PG&E's 8 standard residential legal holidays (with weekend-observance shifting).
-- **Supports All Major PG&E Residential Plans**:
-  - **`E-1`**: Tiered General Service (with baseline vs. marginal cost defaults).
-  - **`E-TOU-C`**: Peak Pricing 4:00 PM – 9:00 PM Everyday.
-  - **`E-TOU-D`**: Peak Pricing 5:00 PM – 8:00 PM Weekdays (no holidays).
-  - **`EV2`**: Everyday Electric Vehicle & Battery Storage.
-  - **`E-ELEC`**: Everyday Residential Electric Technology Home.
-  - **`EV-B`**: Residential EV with a dedicated meter (separate peak windows).
-- **Embedded Rates Fallback**: Works completely "out of the box" using baked-in rates, requiring no initial files or internet access.
-- **Automated DB Sync**: Includes a command to download, parse, and overlay the latest CPUC-approved rates directly from PG&E's official published tariff spreadsheets.
+# How it Really Works
 
----
+- Calculations run offline. Only `fetch` makes an HTTP request; it has a 90-second deadline and supports Ctrl-C cancellation.
+- Rates remain constant within their configured seasons throughout the requested year. Changing `--year` changes calendar weights, rather than selecting historical rates.
+- Annual totals include leap days; monthly totals equal annual totals divided by 12. Daily totals represent 24 hours at the annual weighted rate.
+- TOU schedules count actual Pacific hours. E-1 uses the selected marginal tier; fixed charges, credits, taxes, discounts, baseline allocations, and household tier transitions are outside this estimate.
+- Holiday observation retains the source policy: Saturday fixed holidays move to Friday and Sunday holidays to Monday. The residential tariff specifies legally observed dates; an independent residential calendar confirming the Friday rule remains unavailable.
+- Invalid or unreadable local databases return errors. Workbook failures and cancellation before replacement preserve the previous destination; a successful replacement is atomic and keeps the file's permissions.
+- Human mode prints tables; `AGENT=1`, `true`, or `yes` prints JSON. Results go to stdout and errors appear once on stderr. Exit codes are 0 for success, 1 for failures, missing arguments, and invalid values, 2 for unknown options and unparsable values, and 130 for cancellation.
 
-## Usage
+# Installation
 
-`pge-cost` offers cost calculation and rates database updates.
+Download the archive for your platform from [GitHub Releases](https://github.com/alexgorbatchev/pge-cost-cli/releases) and put the `pge-cost` executable on `PATH`. Releases cover Linux, macOS, and Windows on amd64 and arm64. Contributor build instructions are in [AGENTS.md](AGENTS.md).
 
-### 1. Cost Calculations
-Estimate continuous 24/7 cost for a device by specifying its constant power draw in Watts and the target rate plan.
+# Quick Start
 
-```bash
-# Estimate cost for a 150-watt device on the E-TOU-C plan (4-9 PM Everyday Peak)
-pge-cost --watts 150 --plan E-TOU-C
+```sh
+pge-cost cost estimate --watts 150 --plan E-TOU-C
+pge-cost fetch --db rates.json
+pge-cost cost estimate --watts 1000 --plan E1 --tier 2 --year 2028
+AGENT=1 pge-cost cost estimate --watts 150 --plan E1 --db device-rates.json
 ```
 
-#### Expected Output:
-```text
-╭──────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ PG&E 24/7 DEVICE SPECIFICATIONS (2026)                                                                   │
-├────────────────────────────────┬─────────────────────────────────────────────────────────────────────────┤
-│ PARAMETER                      │ VALUE                                                                   │
-├────────────────────────────────┼─────────────────────────────────────────────────────────────────────────┤
-│ Device Wattage                 │ 150.0 W (0.150 kW)                                                      │
-│ Selected Plan                  │ E-TOU-C - Residential Time-Of-Use (4-9 PM Everyday) [1]                 │
-│ Effective Rate                 │ $0.39094 per kWh (Weighted 24/7 Average) [2]                            │
-╰────────────────────────────────┴─────────────────────────────────────────────────────────────────────────╯
+Sample Output when `device-rates.json` is absent:
 
-╭──────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ESTIMATED RUNNING COSTS                                                                                  │
-├────────────────────────────────┬─────────────────────────────┬───────────────────────────────────────────┤
-│ PERIOD                         │ ENERGY CONSUMED             │ ESTIMATED COST [3]                        │
-├────────────────────────────────┼─────────────────────────────┼───────────────────────────────────────────┤
-│ Daily Running                  │ 3.60 kWh                    │ $1.41                                     │
-│ Monthly Running (30.42d avg)   │ 109.50 kWh                  │ $42.81                                    │
-│ Annual Running (365d)          │ 1314.00 kWh                 │ $513.69                                   │
-╰────────────────────────────────┴─────────────────────────────┴───────────────────────────────────────────╯
-
-[1] Selected rates loaded from PG&E database "rates.json" (last updated 2026-06-03).
-[2] Calculated using hour-by-hour calendar scheduling weights for year 2026.
-[3] Marginal calculations based on total bundled rates.
+```json
+{"annual_cost":534.82428,"annual_hours":8760,"daily_cost":1.465272,"daily_energy_kwh":3.6,"database":"embedded","effective_rate":0.40702,"embedded":true,"last_updated":"2026-06-03","monthly_cost":44.568690000000004,"plan_id":"E-1","plan_name":"Residential Services (Tiered)","watts":150.0,"year":2026}
 ```
 
-#### E-1 Tiered Calculations
-For the tiered `E-1` plan, costs depend on which tier your device's energy draw falls into. By default, calculations use **Tier 2** prices. This represents the true *marginal* cost of adding an additional appliance to an existing household that already consumes past its baseline allowance.
+# Options & Flags
 
-```bash
-# Calculate using Tier 1 (within baseline allowance)
-pge-cost --watts 150 --plan E-1 --tier 1
+Root metadata options:
 
-# Calculate using Tier 2 (above baseline allowance - default)
-pge-cost --watts 150 --plan E-1 --tier 2
-```
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--version` | `-v` | `false` | Print the raw version and exit |
+| `--help` | `-h` | `false` | Print help for any command |
 
-### 2. Synchronization of Rates
-You can automatically synchronize local database records with live PG&E rate structures. The `fetch` command downloads PG&E's current residential tariff spreadsheet directly from `pge.com`, parses the latest prices for all 6 schedules, and updates `rates.json`.
+`pge-cost cost estimate` and root calculation flags:
 
-```bash
-# Download and synchronize the local database
-pge-cost fetch
-```
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--watts <WATTS>` | — | Required | Finite positive continuous wattage |
+| `--plan <PLAN>` | — | Required | Supported plan or billing alias |
+| `--tier <TIER>` | — | `2` | E-1 tier, 1 or 2; ignored for other plans |
+| `--year <YEAR>` | — | `2026` | Calendar year from 1 through 9999; TOU rejects the fractional historical clock transition in 1883 |
+| `--db <PATH>` | — | `rates.json` | Local rate snapshot; missing files select bundled rates |
 
----
+`pge-cost fetch` and `pge-cost rates fetch`:
 
-## Installation & Build
+| Flag | Short | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--db <PATH>` | — | `rates.json` | Destination JSON file; a symlink keeps its link and its target is replaced |
+| `--url <URL>` | — | `https://www.pge.com/assets/rates/tariffs/res-inclu-tou-current.xlsx` | HTTP/HTTPS workbook source without embedded credentials |
 
-### 1. Download Precompiled Binaries
-You can download the precompiled static binaries for macOS and Linux on both Intel/AMD (`amd64`) and Apple Silicon (`arm64`) architectures directly from the GitHub project's [Releases](https://github.com/alexgorbatchev/pge-cost-cli/releases) page. No Go toolchain is required.
+`pge-cost skill` prints the canonical skill installation pointer. The complete local usage contract is [skills/pge-cost/SKILL.md](skills/pge-cost/SKILL.md).
 
-Once downloaded, extract the archive and run the executable:
-```bash
-# Example for Linux AMD64
-tar -xzf pge-cost_v1.0.0_linux_amd64.tar.gz
-pge-cost --watts 100 --plan E-TOU-C
-```
+# Go Implementation
 
-### 2. Build from Source
+Version 1.0.0 was written in Go. The last Go revision is on the `go-legacy` branch. Calculation differences are listed in [DEPENDENCIES.md](DEPENDENCIES.md).
 
-#### Prerequisites
-- [Go](https://go.dev/) 1.26 or later
-- [Just](https://github.com/casey/just) command runner (optional, but convenient)
+# License
 
-#### Build Commands
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/alexgorbatchev/pge-cost-cli.git
-   cd pge-cost-cli
-   ```
-2. Compile the executable binary:
-   ```bash
-   go build -o pge-cost main.go
-   ```
-   Or using `just`:
-   ```bash
-   just build
-   ```
-
----
-
-## What is the "Weighted 24/7 Average"?
-
-For any electrical device that runs continuously 24 hours a day, 7 days a week, the **Weighted 24/7 Average** represents the true mathematical rate paid per kilowatt-hour (kWh) of electricity consumed over an entire calendar year.
-
-Because PG&E rates fluctuate dynamically based on the hour of the day (Peak vs. Off-Peak), the day of the week (Weekdays vs. Weekends), and the season (Summer vs. Winter), lookups on a static rate sheet can be misleading. `pge-cost` blends these shifting rates together.
-
-### The Mathematical Proof
-If a device draws a constant wattage of $W$ kilowatts (kW) continuously, it consumes exactly $W$ kWh of energy every single hour.
-
-1. **Total Energy Consumed in a Year**:
-   $$\text{Total Energy} = W \times 8,760 \text{ hours (standard calendar year)}$$
-
-2. **Total Cost in a Year**:
-   Let $\text{Rate}_{\text{hour}}$ be the price at any specific hour of the year. The total bill is the sum of the hourly costs:
-   $$\text{Total Cost} = \sum_{\text{hour}=1}^{8,760} (W \times \text{Rate}_{\text{hour}})$$
-
-3. **Factoring out Wattage**:
-   Since the device wattage ($W$) is constant, it factors out of the mathematical summation:
-   $$\text{Total Cost} = W \times \sum_{\text{hour}=1}^{8,760} \text{Rate}_{\text{hour}}$$
-
-4. **Calculating the Average Rate per kWh**:
-   Dividing the total cost by total energy consumed yields:
-   $$\text{Average Rate} = \frac{\text{Total Cost}}{\text{Total Energy}} = \frac{W \times \sum_{\text{hour}=1}^{8,760} \text{Rate}_{\text{hour}}}{W \times 8,760}$$
-
-5. **The Wattage Cancels Out**:
-   $$\text{Average Rate} = \frac{\sum_{\text{hour}=1}^{8,760} \text{Rate}_{\text{hour}}}{8,760}$$
-
-This means **the average rate paid per kWh is completely independent of the device's size (wattage)**. It is purely the time-weighted average of all 8,760 hourly rates in the calendar year.
-
----
-
-### Concrete Calendar Distribution (2026 Non-Leap Year)
-
-#### 1. Summer vs. Winter Splits
-- **Plans with June–September Summer (E-TOU-C, E-TOU-D, EV2, E-ELEC)**:
-  - **Summer (122 days)**: 86 Weekdays, 34 Weekends, 2 Holidays (Independence Day observed July 3, Labor Day Sept 7).
-  - **Winter (243 days)**: 167 Weekdays, 70 Weekends, 6 Holidays.
-- **Plans with May–October Summer (EV-B)**:
-  - **Summer (184 days)**: 128 Weekdays, 53 Weekends, 3 Holidays.
-  - **Winter (181 days)**: 125 Weekdays, 51 Weekends, 5 Holidays.
-
-#### 2. E-TOU-C Hour Weights & Rate Blend
-Under E-TOU-C, Peak rates apply from 4:00 PM to 9:00 PM (5 hours/day) everyday, and Off-Peak rates apply for the remaining 19 hours.
-
-| Season | Period | Daily Hours | Annual Days | Annual Hours | PG&E Rate ($/kWh) |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **Summer** | Peak | 5 | 122 | **610** | **$0.52240** |
-| **Summer** | Off-Peak | 19 | 122 | **2,318** | **$0.39940** |
-| **Winter** | Peak | 5 | 243 | **1,215** | **$0.39757** |
-| **Winter** | Off-Peak | 19 | 243 | **4,617** | **$0.36757** |
-| **Total Year**| | **24** | **365** | **8,760** | |
-
-#### Weighted Calculation:
-$$\text{Average Rate} = \frac{(610 \times 0.52240) + (2,318 \times 0.39940) + (1,215 \times 0.39757) + (4,617 \times 0.36757)}{8,760}$$
-$$\text{Average Rate} = \frac{3,424.59144}{8,760} \approx \mathbf{\$0.39094\text{ per kWh}}$$
-
----
-
-## Comparison of 24/7 Device Rates (CPUC Effective March 1, 2026)
-
-Comparing plans shows that switching a continuously running device from tiered `E-1` or standard `E-TOU-C` to electric vehicle/storage schedules (`EV2` or `E-ELEC`) yields significant savings of **over 20% to 25%** for that appliance:
-
-| Plan ID | Description | 24/7 Weighted Average | Real Cost/Yr (100W draw) |
-| :--- | :--- | :---: | :---: |
-| **`EV2`** | Electric Vehicle & Storage Everyday | **$0.30303** | $265.45 |
-| **`E-ELEC`** | Residential Electric Home | **$0.32593** | $285.52 |
-| **`EV-B`** | Residential EV with Dedicated Meter | **$0.34514** | $302.34 |
-| **`E-TOU-D`**| 5:00 PM – 8:00 PM Weekdays Peak | **$0.35279** | $309.04 |
-| **`E-TOU-C`**| 4:00 PM – 9:00 PM Everyday Peak | **$0.39094** | $342.46 |
-| **`E-1 (Tier 2)`**| Tiered (Marginal Draw - Default) | **$0.40702** | $356.55 |
-| **`E-1 (Tier 1)`**| Tiered (Within Baseline Allowance) | **$0.32561** | $285.23 |
-
----
-
-## Development
-
-The project includes a full table-driven test suite validating calendar transitions, holiday definitions, cost functions, and the spreadsheet parser.
-
-```bash
-# Run tests and static analysis using just
-just test
-just vet
-
-# Run tests and analysis manually
-go test -v ./...
-go vet ./...
-```
-
-### PG&E Holiday Policy
-The scheduler recognizes exactly 8 standard residential legal holidays:
-1. **New Year's Day** (January 1)
-2. **Presidents' Day** (Third Monday in February)
-3. **Memorial Day** (Last Monday in May)
-4. **Independence Day** (July 4)
-5. **Labor Day** (First Monday in September)
-6. **Veterans Day** (November 11)
-7. **Thanksgiving Day** (Fourth Thursday in November)
-8. **Christmas Day** (December 25)
-
-When any holiday falls on a Saturday, standard PG&E residential policy shifts the legal observance to the preceding Friday. When any holiday falls on a Sunday, it shifts to the following Monday. These days are fully scheduled using weekend rate plans.
+[MIT License](LICENSE), copyright 2026 Alex Gorbatchev.

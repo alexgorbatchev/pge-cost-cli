@@ -1,42 +1,45 @@
-# justfile for PG&E Continuous Running Cost Estimator
-
-# Default action: list available commands
 default:
     @just --list
 
-# Build the pge-cost executable binary
-build:
-    go build -o pge-cost main.go
-
-# Run the cost estimator with default parameters (150W on E-TOU-C)
-run plan="E-TOU-C" watts="150": build
-    ./pge-cost --watts {{ watts }} --plan {{ plan }}
-
-# Run cost estimator for tiered E-1 plan
-run-tiered watts="150" tier="2": build
-    ./pge-cost --watts {{ watts }} --plan E-1 --tier {{ tier }}
-
-# Run all unit tests
-test:
-    go test -v ./...
-
-# Run static analysis and Go vetting checks
-vet:
-    go vet ./...
-
-# Format all Go source files
-fmt:
-    go fmt ./...
-
-# Fetch and update rates database directly from PG&E's website
-fetch db="rates.json": build
-    ./pge-cost fetch --db {{ db }}
-
-# Clean up built binaries and downloaded spreadsheets
-clean:
-    rm -f pge-cost
-    rm -rf .tmp/downloaded-rates.xlsx
-
-# Download project dependencies for local development
+# Prepare development dependencies
 setup:
-    go mod download
+    rustup component add clippy rustfmt llvm-tools-preview
+    command -v cargo-llvm-cov >/dev/null || cargo install --locked cargo-llvm-cov
+    cargo fetch --locked
+
+# Run the CLI in human mode
+run *args:
+    cargo run --bin pge-cost -- {{args}}
+
+# Run the CLI in agent mode
+run-ai *args:
+    AGENT=1 cargo run --bin pge-cost -- {{args}}
+
+# Build the release binary into bin/
+build:
+    cargo build --locked --release
+    mkdir -p bin
+    cp target/release/pge-cost bin/pge-cost
+
+# Run the test suite
+test:
+    cargo test --locked --all-targets
+
+# Apply formatting
+fmt:
+    cargo fmt
+
+# Fail on unformatted files without rewriting them
+fmt-check:
+    cargo fmt -- --check
+
+# Run Clippy with warnings as errors
+lint:
+    cargo clippy --locked --all-targets -- -D warnings
+
+# Require at least 90% line and function coverage
+coverage:
+    cargo llvm-cov --locked --all-targets --fail-under-lines 90 --fail-under-functions 90
+
+# Validate without modifying files
+check: fmt-check lint test coverage

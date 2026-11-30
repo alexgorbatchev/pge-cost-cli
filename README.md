@@ -12,27 +12,27 @@
 - Supply device wattage and choose E-1, E-TOU-C, E-TOU-D, EV2, E-ELEC, or EV-B.
 - Read `rates.json` or select the bundled 2026-06-03 snapshot when that file is absent.
 - Weight the selected plan's rates over the chosen calendar and report energy consumption and costs.
-- Run `pge-cost rates fetch` to refresh the local snapshot from the published workbook.
+- Run `pge-cost fetch` (or `pge-cost rates fetch`) to refresh the local snapshot from the published workbook.
 
 # How it Really Works
 
-- Calculations run offline. Only `rates fetch` makes an HTTP request; it has a 90-second deadline and supports Ctrl-C cancellation.
+- Calculations run offline. Only `fetch` makes an HTTP request; it has a 90-second deadline and supports Ctrl-C cancellation.
 - Rates remain constant within their configured seasons throughout the requested year. Changing `--year` changes calendar weights, rather than selecting historical rates.
 - Annual totals include leap days; monthly totals equal annual totals divided by 12. Daily totals represent 24 hours at the annual weighted rate.
 - TOU schedules count actual Pacific hours. E-1 uses the selected marginal tier; fixed charges, credits, taxes, discounts, baseline allocations, and household tier transitions are outside this estimate.
 - Holiday observation retains the source policy: Saturday fixed holidays move to Friday and Sunday holidays to Monday. The residential tariff specifies legally observed dates; an independent residential calendar confirming the Friday rule remains unavailable.
 - Invalid or unreadable local databases return errors. Workbook failures and cancellation before replacement preserve the previous destination; successful replacements use private staging files, with 0600 permissions on Unix.
-- Human mode prints tables; `AGENT=1`, `true`, or `yes` prints JSON. Results go to stdout and errors appear once on stderr. Exit codes are 0 for success, 1 for failure, and 130 for cancellation.
+- Human mode prints tables; `AGENT=1`, `true`, or `yes` prints JSON. Results go to stdout and errors appear once on stderr. Exit codes are 0 for success, 1 for failures, missing arguments, and invalid values, 2 for unknown options and unparsable values, and 130 for cancellation.
 
 # Installation
 
-This Rust implementation is local and has no published prebuilt release. The canonical [source repository](https://github.com/alexgorbatchev/pge-cost-cli) may contain Go artifacts; no Rust download URL is available.
+Download the archive for your platform from [GitHub Releases](https://github.com/alexgorbatchev/pge-cost-cli/releases) and put the `pge-cost` executable on `PATH`. Releases cover Linux, macOS, and Windows on amd64 and arm64. Contributor build instructions are in [AGENTS.md](AGENTS.md).
 
 # Quick Start
 
 ```sh
 pge-cost cost estimate --watts 150 --plan E-TOU-C
-pge-cost rates fetch --db rates.json
+pge-cost fetch --db rates.json
 pge-cost cost estimate --watts 1000 --plan E1 --tier 2 --year 2028
 AGENT=1 pge-cost cost estimate --watts 150 --plan E1 --db device-rates.json
 ```
@@ -62,14 +62,18 @@ Root metadata options:
 | `--year <YEAR>` | — | `2026` | Calendar year from 1 through 9999; TOU rejects the fractional historical clock transition in 1883 |
 | `--db <PATH>` | — | `rates.json` | Local rate snapshot; missing files select bundled rates |
 
-`pge-cost rates fetch`:
+`pge-cost fetch` and `pge-cost rates fetch`:
 
 | Flag | Short | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--db <PATH>` | — | `rates.json` | Destination JSON file |
+| `--db <PATH>` | — | `rates.json` | Destination JSON file; a symlink keeps its link and its target is replaced |
 | `--url <URL>` | — | `https://www.pge.com/assets/rates/tariffs/res-inclu-tou-current.xlsx` | HTTP/HTTPS workbook source without embedded credentials |
 
 `pge-cost skill` prints the canonical skill installation pointer. The complete local usage contract is [skills/pge-cost/SKILL.md](skills/pge-cost/SKILL.md).
+
+# Go Implementation
+
+Version 1.0.0 was written in Go. The last Go revision is on the `go-legacy` branch. Calculation differences are listed in [DEPENDENCIES.md](DEPENDENCIES.md).
 
 # License
 

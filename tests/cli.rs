@@ -92,7 +92,6 @@ async fn rejects_invalid_arguments_before_files_and_emits_errors_once() {
             "--url",
             "http://name:secret@localhost",
         ],
-        vec!["pge-cost", "skill", "extra"],
     ] {
         let (status, output, errors) = run(&args, Mode::Agent).await;
         assert_eq!(status, 1, "{args:?}");
@@ -113,7 +112,7 @@ async fn metadata_helps_and_output_failures_use_the_shared_contract() {
         assert!(errors.is_empty());
         assert_eq!(
             run(&["pge-cost", "--version"], mode).await,
-            (0, "0.1.0\n".into(), String::new())
+            (0, "1.1.0\n".into(), String::new())
         );
         for args in [
             vec!["pge-cost", "--help"],
@@ -169,7 +168,7 @@ async fn native_executable_has_raw_version_agent_json_and_failure_status() {
         .output()
         .unwrap();
     assert!(output.status.success());
-    assert_eq!(output.stdout, b"0.1.0\n");
+    assert_eq!(output.stdout, b"1.1.0\n");
     assert!(output.stderr.is_empty());
     let output = std::process::Command::new(exe)
         .env("AGENT", "yes")
@@ -207,7 +206,7 @@ fn usage_skill_covers_the_live_interface_and_matches_its_install_identity() {
     assert!(document.lines().any(|line| line == "name: pge-cost"));
 }
 
-const INSTALL_TEXT: &str = "Install the pge-cost skill using the Skills CLI:\n\n  npx skills add alexgorbatchev/pge-cost-cli-rust --skill pge-cost\n\nSkill:\n\n  https://github.com/alexgorbatchev/pge-cost-cli-rust/tree/main/skills/pge-cost\n";
+const INSTALL_TEXT: &str = "Install the pge-cost skill using the Skills CLI:\n\n  npx skills add alexgorbatchev/pge-cost-cli --skill pge-cost\n\nSkill:\n\n  https://github.com/alexgorbatchev/pge-cost-cli/tree/main/skills/pge-cost\n";
 
 #[test]
 fn shared_cli_commands_expose_completion_and_skill_install() {

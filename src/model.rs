@@ -76,9 +76,11 @@ pub struct PlanRates {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SeasonRates {
+    #[serde(default)]
     pub peak: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub partial_peak: f64,
+    #[serde(default)]
     pub off_peak: f64,
 }
 

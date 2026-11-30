@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use cli_command_kit::{
     HelpOptions, Mode,
-    clap::{Arg, ArgAction, ArgMatches, Command, value_parser},
+    clap::{Arg, ArgAction, ArgMatches, Command, error::ErrorKind, value_parser},
     display_path,
 };
 use comfy_table::{ContentArrangement, Table, presets::UTF8_FULL};
@@ -34,16 +34,8 @@ fn estimate(command: Command) -> Command {
                 .long("watts")
                 .value_name("WATTS")
                 .required(true)
-                .value_parser(|s: &str| -> std::result::Result<f64, String> {
-                    let watts = s
-                        .parse::<f64>()
-                        .map_err(|_| "watts must be a number".to_owned())?;
-                    if watts.is_finite() && watts > 0.0 {
-                        Ok(watts)
-                    } else {
-                        Err("watts must be finite and greater than zero".into())
-                    }
-                })
+                .value_parser(value_parser!(f64))
+                .allow_negative_numbers(true)
                 .help("Continuous device wattage"),
         )
         .arg(
@@ -51,11 +43,6 @@ fn estimate(command: Command) -> Command {
                 .long("plan")
                 .value_name("PLAN")
                 .required(true)
-                .value_parser(|s: &str| {
-                    normalize_plan(s)
-                        .map(str::to_owned)
-                        .map_err(|error| error.to_string())
-                })
                 .help("E-1, E-TOU-C, E-TOU-D, EV2, E-ELEC, or EV-B"),
         )
         .arg(
@@ -63,6 +50,7 @@ fn estimate(command: Command) -> Command {
                 .long("tier")
                 .value_name("TIER")
                 .value_parser(value_parser!(i32))
+                .allow_negative_numbers(true)
                 .default_value("2")
                 .help("E-1 marginal tier, 1 or 2"),
         )
@@ -70,11 +58,24 @@ fn estimate(command: Command) -> Command {
             Arg::new("year")
                 .long("year")
                 .value_name("YEAR")
-                .value_parser(value_parser!(i32).range(1..=9999))
+                .value_parser(value_parser!(i32))
+                .allow_negative_numbers(true)
                 .default_value("2026")
                 .help("Calendar year for hourly weights"),
         )
         .arg(db_arg())
+}
+
+const FETCH_ABOUT: &str = "Download the official workbook and replace local rates";
+
+fn fetch(command: Command) -> Command {
+    command.arg(db_arg()).arg(
+        Arg::new("url")
+            .long("url")
+            .value_name("URL")
+            .default_value(RATES_URL)
+            .help("Residential rates XLSX source URL"),
+    )
 }
 
 pub fn command() -> Command {
@@ -104,34 +105,17 @@ pub fn command() -> Command {
         Command::new("rates")
             .about("Manage electricity rates")
             .subcommand_required(true)
-            .subcommand(
-                Command::new("fetch")
-                    .about("Download the official workbook and replace local rates")
-                    .arg(db_arg())
-                    .arg(
-                        Arg::new("url")
-                            .long("url")
-                            .value_name("URL")
-                            .default_value(RATES_URL)
-                            .value_parser(|s: &str| -> std::result::Result<reqwest::Url, String> {
-                                let url = reqwest::Url::parse(s)
-                                    .map_err(|_| "URL must be absolute HTTP or HTTPS".to_owned())?;
-                                if matches!(url.scheme(), "http" | "https") {
-                                    Ok(url)
-                                } else {
-                                    Err("URL must use HTTP or HTTPS".into())
-                                }
-                            })
-                            .help("Residential rates XLSX source URL"),
-                    ),
-            ),
+            .subcommand(fetch(Command::new("fetch").about(FETCH_ABOUT))),
     )
+    .subcommand(fetch(
+        Command::new("fetch").about(FETCH_ABOUT.to_owned() + " (same as rates fetch)"),
+    ))
 }
 
 pub fn help_options() -> HelpOptions {
     HelpOptions {
         skill: Some(
-            cli_command_kit::SkillSource::new("alexgorbatchev/pge-cost-cli-rust", "main")
+            cli_command_kit::SkillSource::new("alexgorbatchev/pge-cost-cli", "main")
                 .expect("the fixed skill source names a GitHub repository"),
         ),
         ..Default::default()
@@ -188,9 +172,14 @@ fn table(headers: &[&str]) -> Table {
     let mut table = Table::new();
     table
         .load_style(UTF8_FULL.with_rounded_corners())
-        .set_content_arrangement(ContentArrangement::Dynamic)
-        .set_width(cli_command_kit::terminal_width().clamp(20, usize::from(u16::MAX)) as u16)
         .set_header(headers);
+    // Zero means no terminal and no COLUMNS: keep rows whole for pipes and files.
+    let width = cli_command_kit::terminal_width();
+    if width > 0 {
+        table
+            .set_content_arrangement(ContentArrangement::Dynamic)
+            .set_width(width.clamp(20, usize::from(u16::MAX)) as u16);
+    }
     table
 }
 
@@ -211,17 +200,22 @@ async fn perform(
         writeln!(output, "{}", env!("CARGO_PKG_VERSION"))?;
         return Ok(());
     }
-    if let Some(("rates", parent)) = matches.subcommand() {
-        let fetch = parent
-            .subcommand_matches("fetch")
-            .expect("required fetch command");
-        let url = fetch.get_one::<reqwest::Url>("url").unwrap();
+    let fetch = matches.subcommand_matches("fetch").or_else(|| {
+        matches
+            .subcommand_matches("rates")
+            .and_then(|parent| parent.subcommand_matches("fetch"))
+    });
+    if let Some(fetch) = fetch {
+        let url = reqwest::Url::parse(fetch.get_one::<String>("url").unwrap())
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https"))
+            .context("rate source URL must be absolute HTTP or HTTPS")?;
         let path = fetch.get_one::<PathBuf>("db").unwrap();
-        let rates = fetch_rates(url, path, cancel).await?;
+        let rates = fetch_rates(&url, path, cancel).await?;
         if mode == Mode::Agent {
             serde_json::to_writer(
                 &mut *output,
-                &serde_json::json!({"output": display_path(path), "last_updated": rates.last_updated, "plans": rates.plans}),
+                &serde_json::json!({"source": url.as_str(), "output": display_path(path), "last_updated": rates.last_updated, "plans": rates.plans}),
             )?;
             writeln!(output)?;
         } else {
@@ -236,7 +230,7 @@ async fn perform(
             }
             writeln!(
                 output,
-                "Saved rates: {}\nUpdated: {}\n{summary}",
+                "Source: {url}\nSaved rates: {}\nUpdated: {}\n{summary}",
                 display_path(path),
                 rates.last_updated
             )?;
@@ -247,7 +241,12 @@ async fn perform(
         .subcommand_matches("cost")
         .and_then(|parent| parent.subcommand_matches("estimate"))
         .unwrap_or(matches);
-    let plan_id = estimate.get_one::<String>("plan").unwrap();
+    let watts = *estimate.get_one::<f64>("watts").unwrap();
+    ensure!(
+        watts.is_finite() && watts > 0.0,
+        "watts must be finite and greater than zero"
+    );
+    let plan_id = normalize_plan(estimate.get_one::<String>("plan").unwrap())?;
     let tier = *estimate.get_one::<i32>("tier").unwrap();
     ensure!(
         plan_id != "E-1" || matches!(tier, 1 | 2),
@@ -262,7 +261,7 @@ async fn perform(
     let result = calculate(
         plan_id,
         plan,
-        *estimate.get_one::<f64>("watts").unwrap(),
+        watts,
         tier,
         *estimate.get_one::<i32>("year").unwrap(),
     )?;
@@ -340,7 +339,12 @@ pub async fn entry(
             .map_err(Into::into),
         Err(error) => {
             let _ = write!(diagnostics, "{error}");
-            return 1;
+            return match error.kind() {
+                ErrorKind::MissingRequiredArgument
+                | ErrorKind::MissingSubcommand
+                | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => 1,
+                _ => 2,
+            };
         }
     };
     match result {

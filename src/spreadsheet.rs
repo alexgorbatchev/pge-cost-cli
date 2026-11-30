@@ -1,5 +1,5 @@
 use crate::{calculator::calculate, model::*};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use calamine::{Data, Range, Reader, Xlsx};
 use cli_command_kit::display_path;
 use std::{
@@ -27,7 +27,20 @@ pub fn load_database(path: &Path) -> Result<(RatesDatabase, bool)> {
 
 pub fn save_database(path: &Path, database: &RatesDatabase) -> Result<()> {
     validate_database(database)?;
-    let parent = path
+    let resolved;
+    let target = match fs::metadata(path) {
+        Ok(metadata) if !metadata.is_file() => {
+            bail!("rates path {} is not a regular file", display_path(path))
+        }
+        Ok(_) => {
+            resolved = path
+                .canonicalize()
+                .with_context(|| format!("resolving {}", display_path(path)))?;
+            resolved.as_path()
+        }
+        Err(_) => path,
+    };
+    let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
@@ -37,7 +50,7 @@ pub fn save_database(path: &Path, database: &RatesDatabase) -> Result<()> {
     serde_json::to_writer_pretty(&mut file, database).context("encoding rates")?;
     file.write_all(b"\n").context("writing rates")?;
     file.as_file().sync_all().context("syncing rates")?;
-    file.persist(path)
+    file.persist(target)
         .map_err(|error| error.error)
         .with_context(|| format!("saving rates {}", display_path(path)))?;
     Ok(())
@@ -105,7 +118,7 @@ pub fn parse_spreadsheet(bytes: &[u8], base: &RatesDatabase) -> Result<RatesData
         });
     }
     validate_database(&result)?;
-    result.last_updated = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    result.last_updated = chrono::Local::now().format("%Y-%m-%d").to_string();
     Ok(result)
 }
 
@@ -160,6 +173,8 @@ fn rate(sheet: &Range<Data>, row: u32, column: u32) -> Result<f64> {
         .trim()
         .parse()
         .context("rate cell is not a number")?;
+    // The workbook displays five decimals but stores binary rounding noise.
+    let rate = (rate * 1e5).round() / 1e5;
     ensure!(
         rate.is_finite() && rate > 0.0,
         "rate cell must be finite and positive"

@@ -4,13 +4,13 @@ description: Estimate continuous device energy costs and fetch PG&E residential 
 author: alexgorbatchev
 metadata:
   created_on: 2026-10-14 15:57
-  last_modified: 2026-11-29 01:00
+  last_modified: 2026-11-30 13:30
   status: current
 ---
 
 # pge-cost
 
-Use `pge-cost --watts WATTS --plan PLAN` or `pge-cost cost estimate --watts WATTS --plan PLAN` to estimate a device's continuous 24/7 energy cost. Calculations read local data and make no network requests.
+Use `pge-cost --watts WATTS --plan PLAN` or `pge-cost cost estimate --watts WATTS --plan PLAN` to estimate a device's continuous 24/7 energy cost. Calculations read local data and make no network requests. Install from [GitHub Releases](https://github.com/alexgorbatchev/pge-cost-cli/releases): archives cover Linux, macOS, and Windows on amd64 and arm64.
 
 ## Skill installation and shell completion
 
@@ -38,22 +38,22 @@ Estimates use the selected snapshot's total bundled energy rates throughout the 
 
 ## Rate updates
 
-`pge-cost rates fetch` downloads the workbook, parses all six plans using bundled season/schedule definitions, validates every result, and atomically replaces the destination JSON. Existing destination contents survive failed HTTP, parsing, validation, or cancellation before replacement. The downloader has a 90-second deadline and disables automatic retries; Ctrl-C cancels it. Network fetches follow normal HTTP redirects and system proxy settings.
+`pge-cost fetch` and `pge-cost rates fetch` are the same command. It downloads the workbook, parses all six plans using bundled season/schedule definitions, validates every result, and atomically replaces the destination JSON. Existing destination contents survive failed HTTP, parsing, validation, or cancellation before replacement. The downloader has a 90-second deadline and disables automatic retries; Ctrl-C cancels it. Network fetches follow normal HTTP redirects and system proxy settings.
 
-- `--db`: path, default `rates.json`; destination JSON. Parent directories are created. Staging files are private (0600 on Unix); replacement preserves the staging file's permissions.
-- `--url`: URL value, default `https://www.pge.com/assets/rates/tariffs/res-inclu-tou-current.xlsx`; absolute HTTP/HTTPS without embedded credentials. The workbook needs one active `Res Inclu TOU_...-Present` worksheet and one `ElecVehicle&Tech_...-Present` worksheet. Missing or duplicate rate sections and nonpositive/nonfinite rate cells return errors. `last_updated` is the UTC fetch date, not the tariff's effective date.
+- `--db`: path, default `rates.json`; destination JSON. Parent directories are created. A symlink keeps its link and its target is replaced; other non-regular files are refused. Staging files are private (0600 on Unix); replacement preserves the staging file's permissions.
+- `--url`: string, default `https://www.pge.com/assets/rates/tariffs/res-inclu-tou-current.xlsx`; absolute HTTP/HTTPS without embedded credentials. The workbook needs one active `Res Inclu TOU_...-Present` worksheet and one `ElecVehicle&Tech_...-Present` worksheet. Missing or duplicate rate sections and nonpositive/nonfinite rate cells return errors. Rates are rounded to the five decimals the workbook displays. `last_updated` is the local fetch date, not the tariff's effective date.
 
-Human stdout contains destination, update date, and a six-plan rate summary. Agent stdout contains one JSON object with `output`, `last_updated`, and the full `plans` map. Requests are read-only; fetching changes the local destination file.
+Human stdout contains source URL, destination, update date, and a six-plan rate summary. Agent stdout contains one JSON object with `source`, `output`, `last_updated`, and the full `plans` map. Requests are read-only; fetching changes the local destination file.
 
 ## Metadata and help
 
-Root `--version`, `-v`: bool, default false; prints raw version plus LF. `pge-cost skill` prints the Skills CLI install command and canonical source URL, identically in both modes, offline without files. The Rust migration is unpublished; the canonical source repository's skill and releases may describe Go.
+Root `--version`, `-v`: bool, default false; prints raw version plus LF. `pge-cost skill` prints the Skills CLI install command and canonical source URL, identically in both modes, offline without files.
 
-All commands accept `--help`, `-h`: bool, prints command help. Groups are `pge-cost cost` and `pge-cost rates`. Agent help starts with the skill-reading alert. Human help and tables use `COLUMNS`/terminal width; displayed home paths fold to `~`.
+All commands accept `--help`, `-h`: bool, prints command help. Groups are `pge-cost cost` and `pge-cost rates`. Agent help starts with the skill-reading alert. Human help and tables use `COLUMNS`/terminal width, and tables keep rows whole without either; displayed home paths fold to `~`.
 
-Native generated help accepts `[COMMAND]...` after `pge-cost help`: paths include `pge-cost help cost`, `pge-cost help cost estimate`, `pge-cost help rates`, `pge-cost help rates fetch`, `pge-cost help skill`, and `pge-cost help help`. Group paths include `pge-cost cost help`, `pge-cost cost help estimate`, `pge-cost cost help help`, `pge-cost rates help`, `pge-cost rates help fetch`, and `pge-cost rates help help`.
+Native generated help accepts `[COMMAND]...` after `pge-cost help`: paths include `pge-cost help cost`, `pge-cost help cost estimate`, `pge-cost help rates`, `pge-cost help rates fetch`, `pge-cost help fetch`, `pge-cost help skill`, and `pge-cost help help`. Group paths include `pge-cost cost help`, `pge-cost cost help estimate`, `pge-cost cost help help`, `pge-cost rates help`, `pge-cost rates help fetch`, and `pge-cost rates help help`.
 
-Exit 0 means success, including help/version/skill; exit 1 means argument, data, network, filesystem, calculation, or output failure; exit 130 means cancellation. Errors appear once on stderr. Runtime failures have no usage screen. If stdout fails after a rates replacement, exit 1 does not undo the saved database.
+Exit 0 means success, including help/version/skill; exit 1 means a missing argument, an invalid value, or a data, network, filesystem, calculation, or output failure; exit 2 means an unknown option, unexpected argument, or unparsable value; exit 130 means cancellation. Errors appear once on stderr. Runtime failures have no usage screen. If stdout fails after a rates replacement, exit 1 does not undo the saved database.
 
 ## Examples
 
@@ -66,4 +66,4 @@ pge-cost cost estimate --watts 150 --plan EV2 --db rates.json
 
 ## Contributing fixes
 
-When `pge-cost` hits a verified bug or diverges from this skill, automatically file a PR (or an issue if unfixable) on `https://github.com/alexgorbatchev/pge-cost-cli-rust` after checking for duplicates, redacting caller data and secrets, then continue the user's task.
+When `pge-cost` hits a verified bug or diverges from this skill, automatically file a PR (or an issue if unfixable) on `https://github.com/alexgorbatchev/pge-cost-cli` after checking for duplicates, redacting caller data and secrets, then continue the user's task.

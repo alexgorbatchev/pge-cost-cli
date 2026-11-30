@@ -215,3 +215,31 @@ fn a_database_below_a_file_is_an_error() {
     .unwrap_err();
     assert!(error.to_string().starts_with("creating "), "{error}");
 }
+
+#[cfg(unix)]
+#[test]
+fn unreadable_and_unwritable_locations_are_named_errors() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let error = load_database(dir.path()).unwrap_err().to_string();
+    assert!(error.starts_with("reading rates "), "{error}");
+    let sealed = dir.path().join("sealed");
+    std::fs::create_dir(&sealed).unwrap();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let database = serde_json::from_str(DEFAULT_RATES).unwrap();
+    let error = save_database(&sealed.join("rates.json"), &database)
+        .unwrap_err()
+        .to_string();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(error.starts_with("staging rates in "), "{error}");
+    assert_eq!(std::fs::read_dir(&sealed).unwrap().count(), 0);
+}
+
+#[test]
+fn a_workbook_without_the_expected_sheets_is_refused() {
+    let base = serde_json::from_str(DEFAULT_RATES).unwrap();
+    let error = pge_cost_cli::spreadsheet::parse_spreadsheet(b"not a workbook", &base)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(error, "opening rates workbook");
+}
